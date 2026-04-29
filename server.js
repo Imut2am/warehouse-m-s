@@ -153,3 +153,23 @@ app.get('/api/export/csv', async (req, res) => {
 app.listen(PORT, HOST, () => {
     console.log(`🚀 Server is flying on http://localhost:${PORT}`);
 });
+
+// ==========================================
+// Barcode Scanner: Get Product by SKU
+// ==========================================
+app.get('/api/products/sku/:sku', async (req, res) => {
+    try {
+        // Convert scanned SKU to uppercase to match our strict Mongoose schema
+        const scannedSku = req.params.sku.toUpperCase();
+        const product = await Product.findOne({ sku: scannedSku });
+
+        if (!product) {
+            return res.status(404).json({ message: 'Scanned barcode not found in system.' });
+        }
+
+        res.status(200).json(product);
+    } catch (error) {
+        console.error('Database query failed:', error);
+        res.status(500).json({ message: 'Server error during barcode lookup.' });
+    }
+});

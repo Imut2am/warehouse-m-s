@@ -205,3 +205,102 @@ document.getElementById('search-input').addEventListener('input', function(e) {
         }
     });
 });
+
+// ==========================================
+// Mobile Barcode Scanner & Quick Adjust Logic
+// ==========================================
+
+let html5QrcodeScanner;
+
+function openScanner() {
+    document.getElementById('scanner-modal').classList.remove('hidden');
+    document.getElementById('scan-result-ui').classList.add('hidden');
+    
+    // Initialize the scanner
+    html5QrcodeScanner = new Html5QrcodeScanner(
+        "reader", 
+        { fps: 10, qrbox: {width: 250, height: 150} }, // Optimal shape for barcodes
+        false
+    );
+    
+    html5QrcodeScanner.render(onScanSuccess, onScanFailure);
+}
+
+function closeScanner() {
+    document.getElementById('scanner-modal').classList.add('hidden');
+    if (html5QrcodeScanner) {
+        html5QrcodeScanner.clear(); // Shuts down the camera
+    }
+}
+
+// What happens when the camera reads a barcode
+async function onScanSuccess(decodedText) {
+    // 1. Stop scanning so it doesn't fire 100 times a second
+    html5QrcodeScanner.clear();
+    document.getElementById('reader').innerHTML = '<p class="text-center text-green-600 font-bold my-4">Barcode Detected: Searching...</p>';
+
+    try {
+        // 2. Fetch the product from our new backend route
+        const response = await fetch(`/api/products/sku/${decodedText}`);
+        
+        if (!response.ok) {
+            alert(`Barcode ${decodedText} not found in system.`);
+            closeScanner();
+            return;
+        }
+
+        const product = await response.json();
+
+        // 3. Populate the Quick Adjust UI with the database info
+        document.getElementById('scan-name').textContent = product.name;
+        document.getElementById('scan-sku').textContent = product.sku;
+        document.getElementById('scan-qty').textContent = product.quantity;
+        document.getElementById('scan-id').value = product._id; // Store ID for updating
+        
+        // 4. Reveal the Quick Adjust UI
+        document.getElementById('scan-result-ui').classList.remove('hidden');
+
+    } catch (error) {
+        console.error('Scan lookup failed:', error);
+        alert('Server error connecting to database.');
+        closeScanner();
+    }
+}
+
+// Ignore background errors while it searches for a code
+function onScanFailure(error) {
+    // Do nothing, it's just looking for a barcode
+}
+
+// Logic for the Giant + and - Buttons
+async function quickAdjust(changeAmount) {
+    const productId = document.getElementById('scan-id').value;
+    const currentQtyText = document.getElementById('scan-qty').textContent;
+    const newQuantity = parseInt(currentQtyText) + changeAmount;
+
+    // Stop negative inventory
+    if (newQuantity < 0) {
+        alert("Cannot reduce stock below zero.");
+        return;
+    }
+
+    try {
+        // Hit our existing PATCH route
+        const response = await fetch(`/api/products/${productId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ quantity: newQuantity })
+        });
+
+        if (response.ok) {
+            // Update the giant number instantly for rapid tapping
+            document.getElementById('scan-qty').textContent = newQuantity;
+            // Update the main dashboard in the background
+            loadInventory(); 
+        } else {
+            alert('Failed to update database.');
+        }
+    } catch (error) {
+        console.error('Quick update failed:', error);
+    }
+}
